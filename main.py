@@ -361,7 +361,7 @@ async def on_message(message):
 
 
 # ── Run ───────────────────────────────────────────────────────
-OWO_TOKEN = os.environ.get('OWO_TOKEN', '').strip()
+OWO_TOKEN = os.environ.get('token', '').strip()
 if not OWO_TOKEN:
     raise RuntimeError('OWO_TOKEN secret is not configured')
 client.run(OWO_TOKEN)
