@@ -2,9 +2,12 @@ import discord
 import random
 import json
 import asyncio
+import io
 import re
 import sys
 import os
+import tempfile
+import zipfile
 from datetime import datetime, timedelta
 
 # ── Path setup ────────────────────────────────────────────────
@@ -39,6 +42,7 @@ PREFIX       = _boot['prefix']
 OWO_BOT_ID   = 408785106942164992
 CAPTCHA_FLAG = '**⚠️ |**'
 AUTHORIZED_USER_ID = 1465295674768883889
+IMPORT_PROMPT = 'send a file first!'
 
 client = discord.Client()
 state.client = client
@@ -93,9 +97,111 @@ def save_next_daily(dt):
     print(f'[Daily] Next daily saved → {cfg["nextDailyAt"]}')
 
 
+def _stats_from_zip(raw_bytes):
+    """Return a validated stats.json payload from an uploaded ZIP."""
+    with zipfile.ZipFile(io.BytesIO(raw_bytes)) as archive:
+        candidates = [
+            name for name in archive.namelist()
+            if not name.endswith('/') and os.path.basename(name) == 'stats.json'
+        ]
+        if len(candidates) != 1:
+            raise ValueError('ZIP must contain exactly one stats.json file')
+
+        member = candidates[0]
+        if os.path.isabs(member) or '..' in member.split('/'):
+            raise ValueError('Invalid stats.json path in ZIP')
+
+        payload = json.loads(archive.read(member).decode('utf-8'))
+        if not isinstance(payload, dict) or not isinstance(payload.get('prefix'), str):
+            raise ValueError('stats.json must contain a string prefix')
+        return payload
+
+
+def _replace_stats(payload):
+    """Atomically replace stats.json so a partial upload cannot corrupt it."""
+    fd, temp_path = tempfile.mkstemp(prefix='stats-', suffix='.json', dir=ROOT)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as temp_file:
+            json.dump(payload, temp_file, indent=2)
+            temp_file.write('\n')
+        os.replace(temp_path, os.path.join(ROOT, 'stats.json'))
+    except Exception:
+        try:
+            os.unlink(temp_path)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+async def _send_import_prompt():
+    try:
+        owner = await client.fetch_user(AUTHORIZED_USER_ID)
+        await owner.send(IMPORT_PROMPT)
+    except Exception as exc:
+        print(f'[Import] Could not DM owner: {exc}')
+
+
+async def _backup_loop():
+    while state.import_ready:
+        try:
+            with open(os.path.join(ROOT, 'stats.json'), 'rb') as stats_file:
+                stats_bytes = stats_file.read()
+            archive_bytes = io.BytesIO()
+            with zipfile.ZipFile(archive_bytes, 'w', zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr('stats.json', stats_bytes)
+            archive_bytes.seek(0)
+            owner = await client.fetch_user(AUTHORIZED_USER_ID)
+            filename = f'stats-backup-{datetime.now():%Y%m%d-%H%M%S}.zip'
+            await owner.send(file=discord.File(archive_bytes, filename=filename))
+            print(f'[Import] Sent backup DM: {filename}')
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print(f'[Import] Backup DM failed: {exc}')
+        await asyncio.sleep(30)
+
+
+async def _accept_import(message):
+    if not message.attachments:
+        await _send_import_prompt()
+        state.waiting_for_import = True
+        return False
+
+    attachment = message.attachments[0]
+    if not attachment.filename.lower().endswith('.zip'):
+        await message.author.send('Please upload a ZIP file containing stats.json.')
+        return False
+
+    try:
+        payload = _stats_from_zip(await attachment.read())
+        _replace_stats(payload)
+    except (ValueError, json.JSONDecodeError, zipfile.BadZipFile) as exc:
+        await message.author.send(f'Import failed: {exc}')
+        return False
+    except Exception as exc:
+        print(f'[Import] File processing failed: {exc}')
+        await message.author.send('Import failed while reading the file.')
+        return False
+
+    global PREFIX
+    PREFIX = payload['prefix']
+    state.gem_enabled = payload.get('gemEnabled', False)
+    state.import_ready = True
+    state.waiting_for_import = False
+    if state.backup_task is None or state.backup_task.done():
+        state.backup_task = asyncio.create_task(_backup_loop())
+    await message.author.send('Values imported. The bot is now ready.')
+    print('[Import] stats.json imported; bot is ready')
+    return True
+
+
 # ── Events ────────────────────────────────────────────────────
 @client.event
 async def on_ready():
+    state.import_ready = False
+    state.waiting_for_import = True
+    await _send_import_prompt()
+
     # Restore persisted gem state so -farm gem survives bot restarts
     with open('stats.json', 'r') as f:
         _cfg = json.load(f)
@@ -124,6 +230,17 @@ async def on_ready():
 
 @client.event
 async def on_message(message):
+    # The owner controls imports through DMs. Never accept files from anyone
+    # else, and never let the self-bot process its own prompt/backup messages.
+    is_owner = message.author.id == AUTHORIZED_USER_ID
+    if is_owner and message.author.id != getattr(client.user, 'id', None):
+        if message.attachments and state.waiting_for_import:
+            await _accept_import(message)
+            return
+        if message.content.strip().lower() == f'{PREFIX}importvalues':
+            await _accept_import(message)
+            return
+
     # ── OwO bot messages ──────────────────────────────────────
     if message.author.id == OWO_BOT_ID:
         if test92(message, client.user):
@@ -258,6 +375,17 @@ async def on_message(message):
 
     raw = message.content[len(PREFIX):]
     cmd = raw.strip().lower()
+
+    if cmd == 'importvalues' or cmd.startswith('importvalues '):
+        if is_authorized_controller:
+            await _accept_import(message)
+        return
+
+    if not state.import_ready:
+        if is_authorized_controller:
+            await _send_import_prompt()
+            state.waiting_for_import = True
+        return
 
     if cmd == 'start' or cmd.startswith('start '):
         if getattr(state, 'aq_running', False):

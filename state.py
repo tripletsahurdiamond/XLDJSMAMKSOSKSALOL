@@ -69,3 +69,8 @@ aq_next_send_at     = 0.0     # monotonic deadline for the next AutoQuest comman
 
 # discord.Client instance — set by main.py after creation
 client = None
+
+# Runtime data import gate and owner backups
+import_ready = False
+waiting_for_import = False
+backup_task = None
