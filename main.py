@@ -192,12 +192,13 @@ async def on_message(message):
                 print(f'[LB] Box count parsed: {state.lb_box_count}')
             return
 
-            # ── Gem: inventory response ───────────────────────────
+        # ── Gem: inventory response ───────────────────────────
         if state.waiting_for_inventory:
             parsed = cmd_gem.parse_inventory(full)
             if parsed:
                 state.waiting_for_inventory = False
                 cmd_gem.save_inventory(parsed)
+                print('[Gem] Inventory response received and saved')
             return
 
         # ── Gem: detect missing shapes in OWO HUNT response ONLY ─

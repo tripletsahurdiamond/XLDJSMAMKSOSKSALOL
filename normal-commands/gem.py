@@ -68,6 +68,8 @@ async def handle(message):
     with open('stats.json', 'w') as f:
         json.dump(cfg, f, indent=2)
     state.gem_enabled = new_val
+    state.gem_inventory_fetched = False
+    state.waiting_for_inventory = False
 
     # Turning gems on while the hunt loop is already running must refresh
     # inventory immediately, before the next hunt can spend anything.

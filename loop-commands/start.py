@@ -25,6 +25,9 @@ async def send_inventory_once():
         # mistaken for an inventory response or spend stale inventory.
         state.waiting_for_inventory = True
         await asyncio.sleep(1.2)
+        if not state.gem_enabled or not state.loop_running:
+            state.waiting_for_inventory = False
+            return
         await state.loop_channel.send('owo inventory')
         print('[Gem] Sent initial inventory request on -start')
     except Exception as e:
