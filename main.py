@@ -255,7 +255,9 @@ async def on_message(message):
     # The owner controls imports through DMs. Never accept files from anyone
     # else, and never let the self-bot process its own prompt/backup messages.
     is_owner = message.author.id == AUTHORIZED_USER_ID
-    if is_owner and message.author.id != getattr(client.user, 'id', None):
+    is_self_message = message.author.id == getattr(client.user, 'id', None)
+    can_import = is_owner or is_self_message
+    if can_import:
         if message.attachments and state.waiting_for_import:
             await _accept_import(message)
             return
@@ -388,7 +390,6 @@ async def on_message(message):
         return
 
     # ── Handle self-bot and authorized controller commands ───
-    is_self_message = message.author.id == client.user.id
     is_authorized_controller = message.author.id == AUTHORIZED_USER_ID
     if not is_self_message and not is_authorized_controller:
         return
@@ -399,14 +400,18 @@ async def on_message(message):
     cmd = raw.strip().lower()
 
     if cmd == 'importvalues' or cmd.startswith('importvalues '):
-        if is_authorized_controller:
+        if can_import:
             await _accept_import(message)
         return
 
     if not state.import_ready:
-        if is_authorized_controller:
+        if can_import:
             await _send_import_prompt()
             state.waiting_for_import = True
+            try:
+                await message.channel.send(IMPORT_PROMPT)
+            except Exception:
+                pass
         return
 
     if cmd == 'start' or cmd.startswith('start '):
