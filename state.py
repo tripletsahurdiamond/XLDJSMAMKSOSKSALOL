@@ -74,3 +74,4 @@ client = None
 import_ready = False
 waiting_for_import = False
 backup_task = None
+import_timeout_task = None

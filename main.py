@@ -52,10 +52,10 @@ DEFAULT_CONFIG = {
     'gemEnabled': False,
     'ignoredIds': [],
     'gemInventory': {'gem': [], 'orb': [], 'heart': []},
-    'commands': {'hunt': True, 'battle': True, 'daily': False, 'huntbot': False},
+    'commands': {'hunt': True, 'battle': False, 'daily': False, 'huntbot': False},
     'nextDailyAt': '',
     'nextHuntbotAt': '',
-    'pingID': str(AUTHORIZED_USER_ID),
+    'pingID': '',
 }
 
 
@@ -189,7 +189,41 @@ async def _backup_loop():
         await asyncio.sleep(30)
 
 
+async def _activate_config(payload, notice):
+    global PREFIX
+    _replace_stats(payload)
+    PREFIX = payload['prefix']
+    state.gem_enabled = payload.get('gemEnabled', False)
+    state.import_ready = True
+    state.waiting_for_import = False
+    if state.backup_task is None or state.backup_task.done():
+        state.backup_task = asyncio.create_task(_backup_loop())
+    owner = await client.fetch_user(AUTHORIZED_USER_ID)
+    await owner.send(notice)
+    print(f'[Import] {notice}')
+
+
+async def _start_with_defaults():
+    defaults = json.loads(json.dumps(DEFAULT_CONFIG))
+    await _activate_config(defaults, 'No file received in 3 minutes. Starting with defaults.')
+
+
+async def _import_timeout():
+    try:
+        await asyncio.sleep(180)
+        if state.waiting_for_import and not state.import_ready:
+            await _start_with_defaults()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        print(f'[Import] Default startup failed: {exc}')
+
+
 async def _accept_import(message):
+    if (message.content or '').strip().lower() == 'none':
+        await _start_with_defaults()
+        return True
+
     if not message.attachments:
         await _send_import_prompt()
         state.waiting_for_import = True
@@ -211,24 +245,19 @@ async def _accept_import(message):
         await message.author.send('Import failed while reading the file.')
         return False
 
-    global PREFIX
-    PREFIX = payload['prefix']
-    state.gem_enabled = payload.get('gemEnabled', False)
-    state.import_ready = True
-    state.waiting_for_import = False
-    if state.backup_task is None or state.backup_task.done():
-        state.backup_task = asyncio.create_task(_backup_loop())
-    await message.author.send('Values imported. The bot is now ready.')
-    print('[Import] stats.json imported; bot is ready')
+    await _activate_config(payload, 'Values imported. The bot is now ready.')
     return True
 
 
 # ── Events ────────────────────────────────────────────────────
 @client.event
 async def on_ready():
+    if state.import_timeout_task and not state.import_timeout_task.done():
+        state.import_timeout_task.cancel()
     state.import_ready = False
     state.waiting_for_import = True
     await _send_import_prompt()
+    state.import_timeout_task = asyncio.create_task(_import_timeout())
 
     # Restore persisted gem state so -farm gem survives bot restarts
     _cfg = load_config()
@@ -266,7 +295,7 @@ async def on_message(message):
         if message.attachments and state.waiting_for_import:
             await _accept_import(message)
             return
-        if message.content.strip().lower() == f'{PREFIX}importvalues':
+        if (message.content or '').strip().lower() == f'{PREFIX}importvalues':
             await _accept_import(message)
             return
 
