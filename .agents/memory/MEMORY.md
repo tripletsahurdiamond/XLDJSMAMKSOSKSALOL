@@ -1,0 +1,1 @@
+- [Python package installation](python-package-install.md) — stage source when the managed installer misreads local modules as dependencies.
