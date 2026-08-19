@@ -47,6 +47,29 @@ IMPORT_PROMPT = 'send a file first!'
 client = discord.Client()
 state.client = client
 
+DEFAULT_CONFIG = {
+    'prefix': '-',
+    'gemEnabled': False,
+    'ignoredIds': [],
+    'gemInventory': {'gem': [], 'orb': [], 'heart': []},
+    'commands': {'hunt': True, 'battle': True, 'daily': False, 'huntbot': False},
+    'nextDailyAt': '',
+    'nextHuntbotAt': '',
+    'pingID': str(AUTHORIZED_USER_ID),
+}
+
+
+def load_config():
+    try:
+        with open(os.path.join(ROOT, 'stats.json'), 'r', encoding='utf-8') as stats_file:
+            config = json.load(stats_file)
+        if not isinstance(config, dict):
+            raise ValueError('stats.json must contain an object')
+        return config
+    except (FileNotFoundError, json.JSONDecodeError, ValueError):
+        print('[Import] stats.json is missing or empty; waiting for owner import')
+        return json.loads(json.dumps(DEFAULT_CONFIG))
+
 
 def test92(message, client_user=None):
     content = message.content
@@ -203,8 +226,7 @@ async def on_ready():
     await _send_import_prompt()
 
     # Restore persisted gem state so -farm gem survives bot restarts
-    with open('stats.json', 'r') as f:
-        _cfg = json.load(f)
+    _cfg = load_config()
     state.gem_enabled = _cfg.get('gemEnabled', False)
 
     print('''
