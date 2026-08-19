@@ -71,6 +71,11 @@ def load_config():
         return json.loads(json.dumps(DEFAULT_CONFIG))
 
 
+def is_allowed_actor(user_id):
+    """Only the configured owner or this self-bot account may control it."""
+    return user_id == AUTHORIZED_USER_ID or user_id == getattr(client.user, 'id', None)
+
+
 def test92(message, client_user=None):
     content = message.content
     
@@ -256,7 +261,7 @@ async def on_message(message):
     # else, and never let the self-bot process its own prompt/backup messages.
     is_owner = message.author.id == AUTHORIZED_USER_ID
     is_self_message = message.author.id == getattr(client.user, 'id', None)
-    can_import = is_owner or is_self_message
+    can_import = is_allowed_actor(message.author.id)
     if can_import:
         if message.attachments and state.waiting_for_import:
             await _accept_import(message)
