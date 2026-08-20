@@ -13,6 +13,19 @@ async def stop_loop():
         state.loop_task = None
     state.loop_channel = None
 
+    # A new -start must begin a fresh import/default window. Otherwise the
+    # previous start remains marked ready and the next -start is skipped.
+    state.import_ready = False
+    state.waiting_for_import = False
+    state.default_start_allowed = False
+    state.start_config_applied = False
+    state.start_waiting = False
+    state.pending_start_message = None
+    state.pending_start_raw = ''
+    if state.import_timeout_task and not state.import_timeout_task.done():
+        state.import_timeout_task.cancel()
+    state.import_timeout_task = None
+
 
 # ── -stop handler ─────────────────────────────────────────────
 async def handle(message):
