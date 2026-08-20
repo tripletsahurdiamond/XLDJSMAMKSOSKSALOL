@@ -196,6 +196,7 @@ async def _activate_config(payload, notice):
     state.gem_enabled = payload.get('gemEnabled', False)
     state.import_ready = True
     state.waiting_for_import = False
+    state.default_start_allowed = False
     if state.backup_task is None or state.backup_task.done():
         state.backup_task = asyncio.create_task(_backup_loop())
     owner = await client.fetch_user(AUTHORIZED_USER_ID)
@@ -212,7 +213,11 @@ async def _import_timeout():
     try:
         await asyncio.sleep(180)
         if state.waiting_for_import and not state.import_ready:
-            await _start_with_defaults()
+            state.default_start_allowed = True
+            state.waiting_for_import = False
+            owner = await client.fetch_user(AUTHORIZED_USER_ID)
+            await owner.send('No file received in 3 minutes. Use -start to begin with defaults.')
+            print('[Import] Default startup is available through -start')
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -221,7 +226,9 @@ async def _import_timeout():
 
 async def _accept_import(message):
     if (message.content or '').strip().lower() == 'none':
-        await _start_with_defaults()
+        state.default_start_allowed = True
+        state.waiting_for_import = False
+        await message.author.send('Use -start to begin with defaults.')
         return True
 
     if not message.attachments:
@@ -256,6 +263,7 @@ async def on_ready():
         state.import_timeout_task.cancel()
     state.import_ready = False
     state.waiting_for_import = True
+    state.default_start_allowed = False
     await _send_import_prompt()
     state.import_timeout_task = asyncio.create_task(_import_timeout())
 
@@ -439,7 +447,10 @@ async def on_message(message):
         return
 
     if not state.import_ready:
-        if can_import:
+        is_start_command = cmd == 'start' or cmd.startswith('start ')
+        if can_import and is_start_command and state.default_start_allowed:
+            await _start_with_defaults()
+        elif can_import:
             await _send_import_prompt()
             state.waiting_for_import = True
             try:

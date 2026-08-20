@@ -73,5 +73,6 @@ client = None
 # Runtime data import gate and owner backups
 import_ready = False
 waiting_for_import = False
+default_start_allowed = False
 backup_task = None
 import_timeout_task = None
