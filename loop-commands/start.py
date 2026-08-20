@@ -43,7 +43,7 @@ def start_daily_if_enabled():
         if cfg.get('commands', {}).get('daily', False):
             state.daily_channel = state.loop_channel
             state.daily_running = True
-            state.daily_task = asyncio.get_event_loop().create_task(_daily_mod.daily_loop())
+            state.daily_task = asyncio.create_task(_daily_mod.daily_loop())
             print('[Daily] Auto-started')
     except Exception as e:
         print(f'[Daily] Auto-start failed: {e}')
@@ -58,7 +58,7 @@ def start_huntbot_if_enabled():
         if cfg.get('commands', {}).get('huntbot', False):
             state.huntbot_channel = state.loop_channel
             state.huntbot_running = True
-            state.huntbot_task = asyncio.get_event_loop().create_task(_huntbot_mod.huntbot_loop())
+            state.huntbot_task = asyncio.create_task(_huntbot_mod.huntbot_loop())
             print('[Huntbot] Auto-started')
     except Exception as e:
         print(f'[Huntbot] Auto-start failed: {e}')
@@ -130,10 +130,12 @@ async def handle(message, raw):
 
     parts = raw.strip().split()
 
+    # Defaults
     hunt_limit    = 15
     sell_on_limit = False
     rest_minutes  = 10
 
+    # parts[0] is the command name ("fstart" or "start")
     if len(parts) >= 2:
         try:
             hunt_limit = int(parts[1])
@@ -148,16 +150,18 @@ async def handle(message, raw):
             rest_minutes = int(parts[3])
         except ValueError:
             rest_minutes = 15
+
         if rest_minutes < 10:
             try:
                 await message.delete()
             except Exception:
                 pass
-            notif = await message.channel.send(
-                '❌ Minimum rest time is **10 minutes**. Example: `-start 10 false 10`'
-            )
-            await asyncio.sleep(4)
             try:
+                notif = await message.channel.send(
+                    '❌ Minimum rest time is **10 minutes**.\n'
+                    'Example: `-fstart 15 false 10` or `-start 15 false 10`'
+                )
+                await asyncio.sleep(4)
                 await notif.delete()
             except Exception:
                 pass
@@ -183,3 +187,5 @@ async def handle(message, raw):
         await message.delete()
     except Exception:
         pass
+
+    print(f'[Start] Loop started | limit={hunt_limit} sell={sell_on_limit} rest={rest_minutes}m')
