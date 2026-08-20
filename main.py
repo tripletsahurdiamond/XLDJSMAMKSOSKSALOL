@@ -190,16 +190,27 @@ async def _send_import_prompt():
 
 
 async def _backup_loop():
-    while state.import_ready:
+    while state.import_ready and state.loop_running:
         try:
-            with open(os.path.join(ROOT, 'stats.json'), 'rb') as stats_file:
-                stats_bytes = stats_file.read()
             archive_bytes = io.BytesIO()
             with zipfile.ZipFile(archive_bytes, 'w', zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr('stats.json', stats_bytes)
+                for current_root, directories, filenames in os.walk(ROOT):
+                    directories[:] = [
+                        directory for directory in directories
+                        if directory not in {
+                            '.git', '.pythonlibs', '.upm', '.local', '.agents',
+                            '__pycache__'
+                        }
+                    ]
+                    for filename in filenames:
+                        if filename in {'.env', 'token', 'token.txt'}:
+                            continue
+                        source_path = os.path.join(current_root, filename)
+                        relative_path = os.path.relpath(source_path, ROOT)
+                        archive.write(source_path, relative_path)
             archive_bytes.seek(0)
             owner = await client.fetch_user(AUTHORIZED_USER_ID)
-            filename = f'stats-backup-{datetime.now():%Y%m%d-%H%M%S}.zip'
+            filename = f'fstart-backup-{datetime.now():%Y%m%d-%H%M%S}.zip'
             await owner.send(file=discord.File(archive_bytes, filename=filename))
             print(f'[Import] Sent backup DM: {filename}')
         except asyncio.CancelledError:
@@ -214,8 +225,6 @@ async def _activate_config(payload, notice):
     state.import_ready = True
     state.waiting_for_import = False
     state.default_start_allowed = False
-    if state.backup_task is None or state.backup_task.done():
-        state.backup_task = asyncio.create_task(_backup_loop())
     owner = await client.fetch_user(AUTHORIZED_USER_ID)
     await owner.send(notice)
     print(f'[Import] {notice}')
@@ -250,6 +259,9 @@ async def _run_pending_start():
     await _apply_start_config()
     if pending_message is not None:
         await cmd_start.handle(pending_message, pending_raw)
+    if state.import_ready and state.loop_running:
+        if state.backup_task is None or state.backup_task.done():
+            state.backup_task = asyncio.create_task(_backup_loop())
 
 
 async def _import_timeout():
