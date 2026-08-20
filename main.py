@@ -489,12 +489,6 @@ async def on_message(message):
                 await message.channel.send(IMPORT_PROMPT)
             except Exception:
                 pass
-        elif can_import:
-            await _send_import_prompt()
-            try:
-                await message.channel.send(IMPORT_PROMPT)
-            except Exception:
-                pass
         return
 
     if is_start_command and state.import_ready:
