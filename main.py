@@ -347,7 +347,7 @@ async def on_message(message):
     # The owner controls imports through DMs. Never accept files from anyone
     # else, and never let the self-bot process its own prompt/backup messages.
     can_import = is_allowed_actor(message.author.id)
-    if can_import and state.start_waiting:
+    if can_import and state.start_waiting and message.guild is None:
         if message.attachments:
             await _accept_import(message)
             return
@@ -497,10 +497,6 @@ async def on_message(message):
             state.pending_start_raw = raw
             await _send_import_prompt()
             state.import_timeout_task = asyncio.create_task(_import_timeout())
-            try:
-                await message.channel.send(IMPORT_PROMPT)
-            except Exception:
-                pass
         return
 
     if is_start_command and state.import_ready:
