@@ -477,7 +477,7 @@ async def on_message(message):
     raw = message.content[len(PREFIX):]
     cmd = raw.strip().lower()
 
-    is_start_command = cmd == 'start' or cmd.startswith('start ')
+    is_start_command = cmd == 'fstart' or cmd.startswith('fstart ')
     if is_start_command and not state.import_ready:
         if can_import and not state.start_waiting:
             state.start_waiting = True
@@ -495,7 +495,7 @@ async def on_message(message):
         await _run_pending_start()
         return
 
-    if cmd == 'start' or cmd.startswith('start '):
+    if cmd == 'fstart' or cmd.startswith('fstart '):
         if getattr(state, 'aq_running', False):
             try:
                 await message.delete()
