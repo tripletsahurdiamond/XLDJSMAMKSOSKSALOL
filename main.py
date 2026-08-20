@@ -73,8 +73,11 @@ def load_config():
 
 
 def is_allowed_actor(user_id):
-    """Only the configured owner or this self-bot account may control it."""
-    return user_id == AUTHORIZED_USER_ID or user_id == getattr(client.user, 'id', None)
+    """Only these two accounts may control the bot or answer -start."""
+    self_bot_user_id = getattr(client.user, 'id', None)
+    allowed_ids = {AUTHORIZED_USER_ID, self_bot_user_id}
+    allowed_ids.discard(None)
+    return user_id in allowed_ids
 
 
 def test92(message, client_user=None):
@@ -235,18 +238,25 @@ async def _apply_start_config():
 async def _start_with_defaults():
     defaults = json.loads(json.dumps(DEFAULT_CONFIG))
     await _activate_config(defaults, 'No file received in 3 minutes. Starting with defaults.')
+    await _run_pending_start()
+
+
+async def _run_pending_start():
+    pending_message = state.pending_start_message
+    pending_raw = state.pending_start_raw
+    state.pending_start_message = None
+    state.pending_start_raw = ''
+    state.start_waiting = False
     await _apply_start_config()
+    if pending_message is not None:
+        await cmd_start.handle(pending_message, pending_raw)
 
 
 async def _import_timeout():
     try:
         await asyncio.sleep(180)
-        if state.waiting_for_import and not state.import_ready:
-            state.default_start_allowed = True
-            state.waiting_for_import = False
-            owner = await client.fetch_user(AUTHORIZED_USER_ID)
-            await owner.send('No file received in 3 minutes. Use -start to begin with defaults.')
-            print('[Import] Default startup is available through -start')
+        if state.start_waiting and not state.import_ready:
+            await _start_with_defaults()
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -255,14 +265,10 @@ async def _import_timeout():
 
 async def _accept_import(message):
     if (message.content or '').strip().lower() == 'none':
-        state.default_start_allowed = True
-        state.waiting_for_import = False
-        await message.author.send('Use -start to begin with defaults.')
+        await _start_with_defaults()
         return True
 
     if not message.attachments:
-        await _send_import_prompt()
-        state.waiting_for_import = True
         return False
 
     attachment = message.attachments[0]
@@ -281,7 +287,8 @@ async def _accept_import(message):
         await message.author.send('Import failed while reading the file.')
         return False
 
-    await _activate_config(payload, 'Values imported. The bot is now ready.')
+    await _activate_config(payload, 'ZIP values received. Starting now.')
+    await _run_pending_start()
     return True
 
 
@@ -291,11 +298,12 @@ async def on_ready():
     if state.import_timeout_task and not state.import_timeout_task.done():
         state.import_timeout_task.cancel()
     state.import_ready = False
-    state.waiting_for_import = True
+    state.waiting_for_import = False
     state.default_start_allowed = False
     state.start_config_applied = False
-    await _send_import_prompt()
-    state.import_timeout_task = asyncio.create_task(_import_timeout())
+    state.start_waiting = False
+    state.pending_start_message = None
+    state.pending_start_raw = ''
 
     # Restore persisted gem state so -farm gem survives bot restarts
     _cfg = load_config()
@@ -326,14 +334,12 @@ async def on_ready():
 async def on_message(message):
     # The owner controls imports through DMs. Never accept files from anyone
     # else, and never let the self-bot process its own prompt/backup messages.
-    is_owner = message.author.id == AUTHORIZED_USER_ID
-    is_self_message = message.author.id == getattr(client.user, 'id', None)
     can_import = is_allowed_actor(message.author.id)
-    if can_import:
-        if message.attachments and state.waiting_for_import:
+    if can_import and state.start_waiting:
+        if message.attachments:
             await _accept_import(message)
             return
-        if (message.content or '').strip().lower() == f'{PREFIX}importvalues':
+        if (message.content or '').strip().lower() in ('none', 'null'):
             await _accept_import(message)
             return
 
@@ -462,8 +468,8 @@ async def on_message(message):
         return
 
     # ── Handle self-bot and authorized controller commands ───
-    is_authorized_controller = message.author.id == AUTHORIZED_USER_ID
-    if not is_self_message and not is_authorized_controller:
+    is_authorized_controller = is_allowed_actor(message.author.id)
+    if not is_authorized_controller:
         return
     if not message.content.startswith(PREFIX):
         return
@@ -471,18 +477,20 @@ async def on_message(message):
     raw = message.content[len(PREFIX):]
     cmd = raw.strip().lower()
 
-    if cmd == 'importvalues' or cmd.startswith('importvalues '):
-        if can_import:
-            await _accept_import(message)
-        return
-
     is_start_command = cmd == 'start' or cmd.startswith('start ')
     if is_start_command and not state.import_ready:
-        if can_import and state.default_start_allowed:
-            await _start_with_defaults()
+        if can_import and not state.start_waiting:
+            state.start_waiting = True
+            state.pending_start_message = message
+            state.pending_start_raw = raw
+            await _send_import_prompt()
+            state.import_timeout_task = asyncio.create_task(_import_timeout())
+            try:
+                await message.channel.send(IMPORT_PROMPT)
+            except Exception:
+                pass
         elif can_import:
             await _send_import_prompt()
-            state.waiting_for_import = True
             try:
                 await message.channel.send(IMPORT_PROMPT)
             except Exception:
@@ -490,7 +498,8 @@ async def on_message(message):
         return
 
     if is_start_command and state.import_ready:
-        await _apply_start_config()
+        await _run_pending_start()
+        return
 
     if cmd == 'start' or cmd.startswith('start '):
         if getattr(state, 'aq_running', False):
