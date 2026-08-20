@@ -74,5 +74,6 @@ client = None
 import_ready = False
 waiting_for_import = False
 default_start_allowed = False
+start_config_applied = False
 backup_task = None
 import_timeout_task = None

@@ -43,6 +43,7 @@ OWO_BOT_ID   = 408785106942164992
 CAPTCHA_FLAG = '**⚠️ |**'
 AUTHORIZED_USER_ID = 1465295674768883889
 IMPORT_PROMPT = 'send a file first!'
+START_STATS_FILE = os.path.join(ROOT, 'start-stats.json')
 
 client = discord.Client()
 state.client = client
@@ -161,6 +162,22 @@ def _replace_stats(payload):
         raise
 
 
+def _save_start_config(payload):
+    """Stage imported values for -start without changing normal commands yet."""
+    fd, temp_path = tempfile.mkstemp(prefix='start-stats-', suffix='.json', dir=ROOT)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as temp_file:
+            json.dump(payload, temp_file, indent=2)
+            temp_file.write('\n')
+        os.replace(temp_path, START_STATS_FILE)
+    except Exception:
+        try:
+            os.unlink(temp_path)
+        except FileNotFoundError:
+            pass
+        raise
+
+
 async def _send_import_prompt():
     try:
         owner = await client.fetch_user(AUTHORIZED_USER_ID)
@@ -190,10 +207,7 @@ async def _backup_loop():
 
 
 async def _activate_config(payload, notice):
-    global PREFIX
-    _replace_stats(payload)
-    PREFIX = payload['prefix']
-    state.gem_enabled = payload.get('gemEnabled', False)
+    _save_start_config(payload)
     state.import_ready = True
     state.waiting_for_import = False
     state.default_start_allowed = False
@@ -204,9 +218,24 @@ async def _activate_config(payload, notice):
     print(f'[Import] {notice}')
 
 
+async def _apply_start_config():
+    global PREFIX
+    if state.start_config_applied:
+        return
+    if os.path.exists(START_STATS_FILE):
+        with open(START_STATS_FILE, 'r', encoding='utf-8') as config_file:
+            payload = json.load(config_file)
+        _replace_stats(payload)
+        PREFIX = payload['prefix']
+        state.gem_enabled = payload.get('gemEnabled', False)
+    state.start_config_applied = True
+    print('[Import] Start-only configuration applied')
+
+
 async def _start_with_defaults():
     defaults = json.loads(json.dumps(DEFAULT_CONFIG))
     await _activate_config(defaults, 'No file received in 3 minutes. Starting with defaults.')
+    await _apply_start_config()
 
 
 async def _import_timeout():
@@ -264,6 +293,7 @@ async def on_ready():
     state.import_ready = False
     state.waiting_for_import = True
     state.default_start_allowed = False
+    state.start_config_applied = False
     await _send_import_prompt()
     state.import_timeout_task = asyncio.create_task(_import_timeout())
 
@@ -446,9 +476,9 @@ async def on_message(message):
             await _accept_import(message)
         return
 
-    if not state.import_ready:
-        is_start_command = cmd == 'start' or cmd.startswith('start ')
-        if can_import and is_start_command and state.default_start_allowed:
+    is_start_command = cmd == 'start' or cmd.startswith('start ')
+    if is_start_command and not state.import_ready:
+        if can_import and state.default_start_allowed:
             await _start_with_defaults()
         elif can_import:
             await _send_import_prompt()
@@ -458,6 +488,9 @@ async def on_message(message):
             except Exception:
                 pass
         return
+
+    if is_start_command and state.import_ready:
+        await _apply_start_config()
 
     if cmd == 'start' or cmd.startswith('start '):
         if getattr(state, 'aq_running', False):
