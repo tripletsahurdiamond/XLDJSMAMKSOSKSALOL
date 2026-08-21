@@ -1,4 +1,4 @@
-   import discord
+import discord
 import random
 import json
 import asyncio
