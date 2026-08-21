@@ -1,69 +1,20 @@
 {
-  "pingID": "1465295674768883889",
-  "nextDailyAt": "2026-08-18 20:33:21",
-  "nextHuntbotAt": "2026-08-18 22:33:56",
+  "pingID": "",
+  "nextDailyAt": "",
+  "nextHuntbotAt": "",
   "prefix": "-",
   "sellAnimals": false,
   "gemEnabled": true,
   "ignoredIds": [],
   "gemInventory": {
     "gem": [
-      {
-        "id": 51,
-        "count": 21
-      },
-      {
-        "id": 52,
-        "count": 14
-      },
-      {
-        "id": 53,
-        "count": 6
-      },
-      {
-        "id": 55,
-        "count": 1
-      }
+      {}
     ],
     "orb": [
-      {
-        "id": 65,
-        "count": 17
-      },
-      {
-        "id": 66,
-        "count": 10
-      },
-      {
-        "id": 67,
-        "count": 17
-      },
-      {
-        "id": 68,
-        "count": 9
-      },
-      {
-        "id": 69,
-        "count": 6
-      }
+      {}
     ],
     "heart": [
-      {
-        "id": 72,
-        "count": 15
-      },
-      {
-        "id": 73,
-        "count": 13
-      },
-      {
-        "id": 74,
-        "count": 9
-      },
-      {
-        "id": 75,
-        "count": 12
-      }
+      {}
     ]
   },
   "gemShapeEmojis": {
@@ -107,7 +58,7 @@
   "commands": {
     "hunt": true,
     "battle": true,
-    "daily": true,
-    "huntbot": true
+    "daily": false,
+    "huntbot": false
   }
 }
